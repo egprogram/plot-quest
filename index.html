@@ -237,24 +237,48 @@ return s&&(!s.easy||(choices(s.easy.picks)&&(s.easy.picks.length!==3||s.plots?.s
 
 const options={expectedInputs:[{type:'text',languages:['ja']}],expectedOutputs:[{type:'text',languages:['ja']}]};
 const aiModes={
- fast:{label:'高速',model:'gemini-3.5-flash-lite',temperature:1.15,topP:.95,description:'テンポ重視。短い発想カードを素早く生成。'},
- balanced:{label:'バランス',model:'gemini-3.5-flash',temperature:1.05,topP:.92,description:'速度とアイデアの広がりを両立。'},
- quality:{label:'高品質',model:'gemini-3.8-flash',temperature:.96,topP:.88,description:'少し待っても、丁寧で濃い案を出したいとき向け。'},
- custom:{label:'カスタム',model:'',temperature:1.08,topP:.93,description:'モデル名を自由入力で指定。'}
+ fast:{label:'高速',model:'gemini-3.5-flash-lite',description:'テンポ重視。短い発想カードを素早く生成。'},
+ balanced:{label:'バランス',model:'gemini-3.5-flash',description:'速度とアイデアの広がりを両立。'},
+ quality:{label:'高品質',model:'gemini-3.8-flash',description:'少し待っても、丁寧で濃い案を出したいとき向け。'},
+ custom:{label:'カスタム',model:'',description:'モデル名を自由入力で指定。'}
 };
 let apiKey='', apiMode='fast', apiModel=aiModes.fast.model;
 try{apiKey=sessionStorage.getItem('pq-gemini-key')||'';apiMode=sessionStorage.getItem('pq-gemini-mode')||'fast';apiModel=sessionStorage.getItem('pq-gemini-model')||apiModel}catch{}
 if(!aiModes[apiMode])apiMode='fast';
 function effectiveModel(){return apiMode==='custom'?(apiModel||aiModes.fast.model):(aiModes[apiMode]?.model||aiModes.fast.model)}
 function activeMode(){return aiModes[apiMode]||aiModes.fast}
-function activeProfile(reroll=false){const base=activeMode();return {label:base.label,model:effectiveModel(),temperature:Math.min(1.8,(base.temperature||1)+(reroll?.18:0)),topP:reroll?.98:(base.topP||.9)}}
 const provider=()=>apiKey?'Gemini API':'Gemini Nano';
 async function availability(){if(apiKey)return 'cloud';try{return await globalThis.LanguageModel?.availability(options)||'unavailable'}catch{return 'unavailable'}}
-async function cloudPrompt(prompt,signal,{reroll=false}={}){
- const profile=activeProfile(reroll);
- const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(profile.model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:profile.temperature,topP:profile.topP}}),signal});
- if(!response.ok){const messages={400:'APIキーまたはリクエストを確認してください。',401:'APIキーが無効です。',403:'APIキーの権限・利用制限を確認してください。',404:'モデル名を確認してください。',429:'利用上限に達しました。時間をおいて再試行してください。'};throw new Error(messages[response.status]||'Gemini API エラー（HTTP '+response.status+'）')}
- const data=await response.json();const text=data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');if(!text)throw new Error('Gemini APIからカードが返りませんでした。');return text;
+function retryDelay(ms,signal){
+ return new Promise((resolve,reject)=>{
+  if(signal.aborted){reject(new DOMException('Aborted','AbortError'));return}
+  const abort=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort);reject(new DOMException('Aborted','AbortError'))};
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},ms);
+  signal.addEventListener('abort',abort,{once:true});
+ });
+}
+async function cloudPrompt(prompt,signal,{progress=()=>{}}={}){
+ const model=effectiveModel(),key=apiKey;
+ const url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent';
+ const body=JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}});
+ for(let attempt=0;attempt<=3;attempt++){
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body,signal});
+  const raw=await response.text();let data;try{data=JSON.parse(raw)}catch{}
+  if(!response.ok){
+   if(response.status===503&&attempt<3){
+    progress('AIサーバーが混雑しています。再試行中（'+(attempt+1)+'/3）…');
+    const retryAfter=response.headers.get('Retry-After');
+    const delay=retryAfter?( /^\d+$/.test(retryAfter)?Number(retryAfter)*1000:Date.parse(retryAfter)-Date.now() ):0;
+    if(Number.isFinite(delay)&&delay>30000)throw new Error('Gemini API（HTTP 503）：サーバーから長めの待機時間が指定されました。時間をおいて再試行してください。');
+    await retryDelay(Math.max(Number.isFinite(delay)?delay:0,1000*2**attempt+Math.random()*250),signal);
+    progress(null);continue;
+   }
+   const messages={400:'APIキーまたはリクエストを確認してください。',401:'APIキーが無効です。',403:'APIキーの権限・利用制限を確認してください。',404:'モデル名を確認してください。',429:'利用上限に達しました。時間をおいて再試行してください。',503:'サーバーが一時的に利用できません。3回再試行しました。時間をおいてお試しください。'};
+   const detail=typeof data?.error?.message==='string'?data.error.message.split(key).join('[REDACTED]').slice(0,350):'';
+   throw new Error('Gemini API（HTTP '+response.status+'） '+(messages[response.status]||'リクエストに失敗しました。')+(detail?' 詳細：'+detail:''));
+  }
+  const text=data?.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');if(!text)throw new Error('Gemini APIからカードが返りませんでした。');return text;
+ }
 }
 const ideaAxes={
  テーマ:['愛と執着','自由と責任','才能と努力','笑いと皮肉','家族と自立','正義と代償','憧れと嫉妬','生存と尊厳','孤独と居場所','約束と裏切り','競争と共存','日常の幸福'],
@@ -281,7 +305,7 @@ async function generate({foundation=[],keyword='',pref,hand=[],stage,signal,prog
   const length=stage==='登場人物'?'本文は40〜80字程度の自然な1〜2文。項目名や改行によるプロフィール一覧は禁止。':stage==='あらすじ'?'本文は180〜300字程度、一続きの文章。':'本文は40〜100字程度。';
   const prompt='漫画の発想カードを日本語で3枚作る。'+role[stage]+length+'確定した設定とユーザーのキーワードを尊重する。着想軸は各カードに別々に使うが、確定設定に反する場合は柔軟に読み替える。'+(reroll?'引き直しなので直近の候補の題名だけでなく、設定・事件・動機・キャラクター属性の核を変える。確定済みの設定は変更しない。類語への置換や同じモチーフの焼き直しは禁止。':'3枚それぞれが独立した選択肢になるよう発想を広げる。')+'JSON配列 [{"title":"32字以内の題名","text":"本文"}] のみを返す。'+JSON.stringify(context);
   if(signal.aborted)throw new DOMException('Aborted','AbortError');
-  const reply=apiKey?await cloudPrompt(prompt,signal,{reroll}):await session.prompt(prompt,{signal});
+  const reply=apiKey?await cloudPrompt(prompt,signal,{progress}):await session.prompt(prompt,{signal});
   const cards=JSON.parse(reply.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,''));
   if(!Array.isArray(cards)||cards.length!==3)throw Error('カードの枚数が不正です。引き直してください。');
   const norm=v=>v.normalize('NFKC').replace(/[\s\p{P}]/gu,'').toLowerCase();
@@ -509,7 +533,7 @@ async function draw(reroll=false){
  const stage=setupLabels[k],hand=setupHand(r,k),historyKey=r.id+':'+k;
  const history=ideaHistory.get(historyKey)||[];
  const controller=new AbortController();job=controller;meter=null;progress=provider()+'を準備中…';message='';
- const update=n=>{if(job!==controller)return;meter=n;progress=n===null?provider()+'がカードを生成中…':'モデルをダウンロード中 '+n+'%';if(tab==='quest')render()};
+ const update=n=>{if(job!==controller)return;meter=typeof n==='number'?n:null;progress=typeof n==='string'?n:n===null?provider()+'がカードを生成中…':'モデルをダウンロード中 '+n+'%';if(tab==='quest')render()};
  render();
  try{
   const cards=await generate({foundation:r.foundation,keyword:r.keyword,pref:s.pref,hand,stage,signal:controller.signal,progress:update,reroll:reroll||hand.length>0,history});
