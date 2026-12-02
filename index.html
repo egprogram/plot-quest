@@ -28,7 +28,16 @@
 button[data-act="api-settings"]{margin-block:8px 12px;}
 .dialog-api-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;margin-bottom:12px;}
 @media(max-width:600px){.dialog-api-actions button{min-height:44px;}}
-.desc,.outline dd,.card-detail-text{white-space:pre-wrap;overflow-wrap:anywhere}.cardbody{min-width:0}.card .desc{max-height:none}</style></head><body>
+.desc,.outline dd,.card-detail-text{white-space:pre-wrap;overflow-wrap:anywhere}.cardbody{min-width:0}.card .desc{max-height:none}
+/* Loading and exploration navigation */
+.loading-spinner{display:inline-block;width:1em;height:1em;flex:0 0 1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pq-spin .75s linear infinite;vertical-align:middle}
+@keyframes pq-spin{to{transform:rotate(360deg)}}
+button.ai-loading{display:inline-flex;align-items:center;justify-content:center;gap:8px;opacity:.85;cursor:wait}
+.generation-progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-block:10px}
+.generation-progress progress{width:min(100%,220px)}
+.foot .step-back{margin-right:auto}
+@media(prefers-reduced-motion:reduce){.loading-spinner{animation:none}}
+</style></head><body>
 <header><div class="bar"><a class="brand" href="#quest"><i class="booklogo" aria-hidden="true">✦</i>PLOT QUEST</a><nav aria-label="メイン"><button data-tab="quest">創作ダンジョン</button><button data-tab="cards">カード図鑑</button><button data-tab="plots">プロット帳</button></nav><button id="settings" aria-label="メニュー" title="設定・セーブ">メニュー</button></div></header>
 <main id="screen"></main><dialog id="modal"><div id="sheet"></div></dialog><div id="moment" role="status" aria-live="polite" aria-atomic="true"></div><div id="toast" role="status"></div><script type="module">// IDs are persistent collection keys. New cards should receive new IDs.
 const types = ['キャラクター', '世界観', '設定', '事件'];
@@ -222,7 +231,7 @@ const str=(v,max=4000)=>typeof v==='string'&&v.length<=max;
 const arr=(v,max,test)=>Array.isArray(v)&&v.length<=max&&v.every(test);
 const card=c=>c&&str(c.id,200)&&Number.isInteger(c.type)&&c.type>=0&&c.type<4&&str(c.title,200)&&str(c.text,1500)&&str(c.tag,50);
 const beat=b=>b&&card(b.card)&&Number.isInteger(b.route)&&paths[b.route]&&str(b.note,500);
-const run=r=>r&&(r.foundation===undefined||arr(r.foundation,4,x=>str(x,4000)&&x.trim()))&&(r.setupDraft===undefined||str(r.setupDraft,4000))&&(r.keyword===undefined||str(r.keyword,120))&&(r.legacySynopsisDraft===undefined||str(r.legacySynopsisDraft,4000))&&str(r.id,100)&&arr(r.beats,4,beat)&&arr(r.hand,4,card)&&(r.foundation?.length===4||r.beats.length===4?r.hand.length===0:(r.hand.length>=3||(r.pending===true&&r.hand.length===0)))&&Number.isInteger(r.ink)&&r.ink>=0&&r.ink<=3&&arr(r.fusions,6,card)&&arr(r.used,6,x=>str(x,200))&&str(r.draft,500);
+const run=r=>r&&(r.foundation===undefined||arr(r.foundation,4,x=>str(x,4000)&&x.trim()))&&(r.setupDraft===undefined||str(r.setupDraft,4000))&&(r.stepHistory===undefined||arr(r.stepHistory,4,x=>x===null||(x&&arr(x.hand,4,card)&&card(x.chosen))))&&(r.keyword===undefined||str(r.keyword,120))&&(r.legacySynopsisDraft===undefined||str(r.legacySynopsisDraft,4000))&&str(r.id,100)&&arr(r.beats,4,beat)&&arr(r.hand,4,card)&&(r.foundation?.length===4||r.beats.length===4?r.hand.length===0:(r.hand.length>=3||(r.pending===true&&r.hand.length===0)))&&Number.isInteger(r.ink)&&r.ink>=0&&r.ink<=3&&arr(r.fusions,6,card)&&arr(r.used,6,x=>str(x,200))&&str(r.draft,500);
 function valid(s){const choices=a=>Array.isArray(a)&&a.length<=3&&a.every(n=>Number.isInteger(n)&&n>=0&&n<=2);
 return s&&(!s.easy||(choices(s.easy.picks)&&(s.easy.picks.length!==3||s.plots?.some?.(p=>p?.id===s.easy.id))))&&s.version===1&&['おまかせ',...tags].includes(s.pref)&&arr(s.cards,20000,card)&&run(s.run)&&arr(s.plots,3000,p=>p&&(!p.pictures||(choices(p.pictures)&&p.pictures.length===3))&&str(p.id,100)&&str(p.title,120)&&[1,4,8,16].includes(p.count)&&arr(p.pages,16,x=>x&&str(x.label,100)&&str(x.text,12000))&&p.pages.length===p.count&&run(p.run)&&(p.run.foundation?.length===4||p.run.beats.length===4))}
 
@@ -263,13 +272,13 @@ async function generate({foundation=[],keyword='',pref,hand=[],stage,signal,prog
   const role={
    テーマ:'物語を貫くテーマを一言で示し、本文にはそのテーマが生む問いを書く。',
    世界観:'確定したテーマに合う時代・場所・社会の特徴を示す。未確定の舞台は自由に変える。',
-   登場人物:'主人公一人だけを作る。他の登場人物のプロフィールや相手役の設定は作らない。題名は個性が伝わる異名または名前。本文は「名前・年齢」「職業・立場」「外見・特徴」「性格」「能力・特技」「弱点・秘密」「願望」の7項目を具体的に記述する。相反する属性を組み合わせ、見た目や行動だけでも覚えられるキャラクターにする。3枚は別々の主人公案であり、職業・性格・能力・弱点を大きく変える。',
+   登場人物:'主人公一人だけを提案する。題名は「極度の人見知りな天才詐欺師」のように立場と強い個性が一目で伝わる短いキャッチフレーズ。本文は職業・立場、性格、能力や意外な弱点などから特に魅力的な属性を2〜3個選び、自然な短文で紹介する。名前・年齢・外見・過去・願望などの詳細は必須にしない。項目別プロフィールや箇条書き、相手役の設定は作らない。3枚は異なる属性やギャップを持つ主人公案にする。',
    あらすじ:'確定したテーマ・世界観・主人公の属性を活用し、物語全体を一つのあらすじとして書く。主人公の個性や弱点が事件と選択に結びつく展開にする。導入から結末の方向まで自然な一続きの文章で示す。起承転結などの見出し・分割・箇条書きは禁止。3枚は展開や結末が大きく異なる別々の物語案にする。'
   };
   const axes=shuffled(ideaAxes[stage]||ideaAxes.テーマ).slice(0,3);
   const previous=[...history,...hand].filter((c,i,a)=>a.findIndex(d=>d.title===c.title&&d.text===c.text)===i).slice(-12);
   const context={確定した設定:Object.fromEntries(foundation.map((v,i)=>[['テーマ','世界観','登場人物'][i],v])),作風:pref,創作キーワード:keyword.trim()||undefined,段階:stage,各カードの着想軸:axes,直近の不採用候補:previous.map(c=>({title:c.title,text:c.text}))};
-  const length=stage==='登場人物'?'本文は150〜230字程度、7項目を改行で区切る。':stage==='あらすじ'?'本文は180〜300字程度、一続きの文章。':'本文は40〜100字程度。';
+  const length=stage==='登場人物'?'本文は40〜80字程度の自然な1〜2文。項目名や改行によるプロフィール一覧は禁止。':stage==='あらすじ'?'本文は180〜300字程度、一続きの文章。':'本文は40〜100字程度。';
   const prompt='漫画の発想カードを日本語で3枚作る。'+role[stage]+length+'確定した設定とユーザーのキーワードを尊重する。着想軸は各カードに別々に使うが、確定設定に反する場合は柔軟に読み替える。'+(reroll?'引き直しなので直近の候補の題名だけでなく、設定・事件・動機・キャラクター属性の核を変える。確定済みの設定は変更しない。類語への置換や同じモチーフの焼き直しは禁止。':'3枚それぞれが独立した選択肢になるよう発想を広げる。')+'JSON配列 [{"title":"32字以内の題名","text":"本文"}] のみを返す。'+JSON.stringify(context);
   if(signal.aborted)throw new DOMException('Aborted','AbortError');
   const reply=apiKey?await cloudPrompt(prompt,signal,{reroll}):await session.prompt(prompt,{signal});
@@ -279,7 +288,7 @@ async function generate({foundation=[],keyword='',pref,hand=[],stage,signal,prog
   const seenTitles=new Set(previous.map(c=>norm(c.title))),seenTexts=new Set(previous.map(c=>norm(c.text)));
   return cards.map(c=>{
    if(typeof c?.title!=='string'||typeof c.text!=='string')throw Error('カードの形式が不正です。');
-   const title=c.title.trim().slice(0,32),text=c.text.trim().slice(0,stage==='あらすじ'?1200:stage==='登場人物'?450:300);
+   const title=c.title.trim().slice(0,32),text=c.text.trim().slice(0,stage==='あらすじ'?1200:stage==='登場人物'?180:300);
    if(!title||!text||seenTitles.has(norm(title))||seenTexts.has(norm(text)))throw Error('似たカードが生成されました。もう一度引き直してください。');
    seenTitles.add(norm(title));seenTexts.add(norm(text));return {title,text};
   });
@@ -374,18 +383,10 @@ const treasures=[
   {name:'ひみつの てがみ',find:'はっぱの したに、てがみが いちまい。「さがして。まあるくて あかい もの」',
    choices:[['えを かく','まるい りんごの えを かいて、てがみの よこに おいた。','あさになると、えの かわりに ほんものの りんごが ころん。'],['もりを さがす','きの ねもとを のぞくと、あかい ボタンが ひとつ。','ボタンを なくした りすが ぺこり。おれいは どんぐり みっつ。'],['ともだちを よぶ','「いっしょに さがそう！」と ともだちを よんだ。','みんなが ゆびを さしたのは、おおきな ゆうひ。もりじゅうが まっかっか。']]}
 ];
-const goodPicks=(a,length)=>Array.isArray(a)&&a.length<=3&&(length===undefined||a.length===length)&&a.every(n=>Number.isInteger(n)&&n>=0&&n<=2);
 function storyInfo(picks){
   const [h,o,a]=picks,hero=friends[h],obj=treasures[o],choice=obj?.choices[a];
   const lines=[hero?.start,obj?.find,choice?.[1],choice?.[2]].filter(Boolean);
   return {title:obj&&hero?hero.name+'と '+obj.name:'',lines,options:picks.length===0?friends.map(x=>x.name):picks.length===1?treasures.map(x=>x.name):obj.choices.map(x=>x[0])};
-}
-function savePictureStory(s,picks){
-  const {lines,title}=storyInfo(picks), id=uid();
-  const beats=lines.map((note,i)=>({note,route:0,card:{id:'picture-'+picks.join('')+'-'+i,type:i,title:['はじまり','みつけたもの','やってみた','おしまい'][i],text:note,tag:'絵本'}}));
-  const run={id,beats,hand:[],ink:3,fusions:[],used:[],draft:''};
-  s.plots.push({id,title,count:1,pages:[{label:'1ページ',text:lines.map((x,i)=>(i+1)+'コマ目　'+x).join('\n')}],run,pictures:[...picks]});
-  return id;
 }
 function picture(picks,frame){
   const [h=-1,o=-1,a=-1]=picks;
@@ -394,18 +395,6 @@ function picture(picks,frame){
 function bookPanels(picks){
   return '<div class="comic">'+storyInfo(picks).lines.map((line,i)=>'<figure>'+picture(picks,i)+'<figcaption><b>'+(i+1)+'</b>'+line+'</figcaption></figure>').join('')+'</div>';
 }
-const questions=['だれの おはなしにする？','なにを みつけた？','どうする？'];
-function simpleView(s){
-  const picks=s.easy?.picks||[],step=picks.length,{lines,title,options}=storyInfo(picks);
-  const listen=globalThis.speechSynthesis&&globalThis.SpeechSynthesisUtterance?'<button class="listen" data-act="speak">♪　よみあげ</button>':'';
-  if(step===3)return '<section class="picturebook"><div class="easy-top"><span>えほんが できたよ！</span>'+listen+'</div><h1 tabindex="-1">'+title+'</h1><p class="intro">「プロット帳」に とってあるよ。</p>'+bookPanels(picks)+'<div class="easy-actions"><button class="biggreen" data-act="again">もうひとつ つくる</button><button data-act="grow">まんがに そだてる</button><button data-act="back-pick">さいごを かえる</button></div></section>';
-  const recap=step?'<div class="recap">'+picture(picks,step-1)+'<p>'+lines.at(-1)+'</p></div>':'';
-  return '<section class="picturebook"><div class="easy-top"><span>おはなしづくり　'+(step+1)+' / 3</span>'+listen+'</div>'+recap+'<h1 tabindex="-1">'+questions[step]+'</h1><p class="intro">'+(step===0?'すきな えを ひとつ えらんでね。3かい えらぶと、えほんに なるよ。':'すきな えを ひとつ えらんでね。')+'</p><div class="picture-options">'+options.map((label,i)=>{
-    const scene=step===0?[i]:step===1?[-1,i]:[...picks,i];
-    return '<button class="picture-choice" data-act="picture-pick" data-i="'+i+'">'+picture(scene,step)+'<span>'+label+'</span></button>'
-  }).join('')+'</div>'+(step?'<button class="backpick" data-act="back-pick">ひとつ もどる</button>':'')+'</section>';
-}
-
 const $=s=>document.querySelector(s),screen=$('#screen'),modal=$('#modal'),sheet=$('#sheet');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const art=['hero','world','rule','event'],marks=['♟','◈','✦','ϟ'],key='plot-quest-v1';
@@ -419,7 +408,7 @@ function migrateRun(r){
  else if(oldText){r.legacySynopsisDraft=oldText.slice(0,4000);if(r.foundation.length===3)r.setupDraft=r.legacySynopsisDraft;}
  r.beats=[];r.hand=[];r.pending=r.foundation.length<4;r.flow=2;r.draft='';
 }
-migrateRun(s.run);
+migrateRun(s.run);delete s.easy;
 function toast(msg){$('#toast').textContent=msg;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3500)}
 let momentTimer;
 function clearMoment(){
@@ -451,9 +440,10 @@ const aiCard=c=>c.id.startsWith('ai:');
 const matchesMode=c=>aiReady()?aiCard(c):deck.some(d=>d.id===c.id);
 function openingCard(c){return matchesMode(c)&&(aiReady()?c.stage==='起':fixedStage(c.id)===0)}
 function generationStatus(){
- return job?'<div role="status">'+esc(progress)+'</div><progress '+(meter===null?'':'max="100" value="'+meter+'"')+'></progress>'+btn('cancelAI','中止'):
- (message?'<p role="status">'+esc(message)+'</p>':'')+'<p class="mini">AI：'+(aiReady()?esc(apiKey?provider()+' ・ '+activeMode().label:provider()):'未設定（固定カード）')+'</p>'+btn('api-settings',apiKey?'API設定を変更':'Gemini APIキーを設定');
+ const info='<p class="mini">AI：'+(aiReady()?esc(apiKey?provider()+' ・ '+activeMode().label:provider()):'未設定（固定カード）')+(!aiReady()&&status==='unavailable'?'　｜ AI設定は右上のメニューから':'')+'</p>';
+ return info+(job?'<div class="generation-progress" role="status">'+esc(progress)+(meter===null?'':'<progress max="100" value="'+meter+'" aria-label="モデルのダウンロード進捗"></progress>')+btn('cancelAI','中止')+'</div>':message?'<p role="status">'+esc(message)+'</p>':'');
 }
+function backButton(k){return k>0?btn('setup-back','← 一つ戻る','ghost step-back'):''}
 function canReroll(r){return aiReady()||r.ink>0}
 function handView(r){
  if(status==='checking')return '<p role="status">カードの生成環境を確認中…</p>';
@@ -465,12 +455,12 @@ function handView(r){
  job?'':btn('draw',status==='downloadable'?'モデルをダウンロードして3枚生成':'手札を3枚生成','primary'));
 }
 const setupLabels=['テーマ','世界観','登場人物','あらすじ'];
-const setupHelp=['物語を貫く考えを、一言で表してください。','物語の時代や場所、社会の特徴を決めてください。','主人公一人の名前・年齢・職業・外見・性格・能力・弱点・願望を決めてください。','物語全体を一つの文章にまとめてください。'];
+const setupHelp=['物語を貫く考えを、一言で表してください。','物語の時代や場所、社会の特徴を決めてください。','主人公一人の立場・性格・魅力的な特徴をざっくり決めてください。','物語全体を一つの文章にまとめてください。'];
 const setupTitles=[['禁断の恋','夢を追う代償','秘密を共有する友情'],['港を二分する街','最後の学年','記憶を売る商店街'],['嘘をつけない交渉人','負けず嫌いの天才補欠','極度の人見知り配信者'],['守るための嘘','最後の勝負','自分のルールを破る日']];
 const setupExamples=[
  ['好きになるほど、自分の居場所を失っていく。どちらを選ぶ？','夢に手が届く日、いちばん大切な約束と重なった。','二人だけが真相を知っている。黙っていることは友情だろうか。'],
  ['1960年代のアメリカ、港の利権をめぐって対立が続く東部の州','現代の地方都市、廃校が決まった高校','近未来の東京、記憶が売買される商店街'],
- ['名前・年齢：クリス（24歳）\n職業・立場：交渉人\n外見：白い手袋と無表情\n性格：几帳面で義理堅い\n能力：相手の矛盾を見抜く\n弱点：自分は嘘をつけない\n願望：誰にも借りを作らず自由になる', '名前・年齢：澪（17歳）\n職業・立場：運動部の補欠\n外見：短髪と傷だらけの靴\n性格：負けず嫌いで世話焼き\n能力：相手の動きを一度で覚える\n弱点：本番で緊張する\n願望：自分の力で勝つ', '名前・年齢：玲（20歳）\n職業・立場：新人配信者\n外見：派手な衣装と大きな眼鏡\n性格：空想好きで内気\n能力：即興で物語を作る\n弱点：人前では声が出ない\n願望：自分の言葉を届ける'],
+ ['相手の嘘を見抜くのが得意な交渉人。自分は嘘をつけず、義理堅さが災いして損をする。','相手の動きを一度で覚える天才選手。負けず嫌いだが、本番になると極度に緊張する。','即興で物語を作るのが得意な新人配信者。画面の中では饒舌なのに、人前では声が出ない。'],
  ['主人公は大切なものを守るため、普段なら決して選ばない手段に出る。その行動が思わぬ誤解を招き、失いたくないものと自分の信条の間で選択を迫られる。最後には代償を引き受け、自分なりの答えを示す。','主人公は長年の願いを叶える機会を得るが、得意なことだけでは乗り越えられない壁にぶつかる。弱点を隠すのをやめ、別の方法で挑戦し、勝敗以上に大切なものを見つける。','主人公は慣れ親しんだ日常の中で、自分が信じていたルールに矛盾を発見する。調べるほど立場が危うくなるが、自分の能力を使って新しい道を切り開く。']
 ];
 const setupIndex=r=>Math.min(4,r.foundation?.length||0);
@@ -486,23 +476,22 @@ function outline(r,withBeats=false){const rows=outlineRows(r,withBeats);return r
 function setupView(r,k){
  const hand=setupHand(r,k),label=setupLabels[k];
  const controls=aiReady()?'<label class="keyword-field">創作キーワード（任意）<input id="keyword" maxlength="120" value="'+esc(r.keyword||'')+'" placeholder="空欄ならおまかせ" '+(job?'disabled':'')+'></label>':'';
- const action=aiReady()?btn('setup-ai',hand.length?'引き直す':status==='downloadable'?'モデルをダウンロードして3枚引く':label+'カードを3枚引く',hand.length?'ghost':'primary',job?'disabled':''):status==='error'?btn('detect','利用環境を再確認'):'';
+ const action=aiReady()?btn('setup-ai',job?'<span class="loading-spinner" aria-hidden="true"></span>'+ (hand.length?'引き直し中…':'生成中…'):hand.length?'引き直す':status==='downloadable'?'モデルをダウンロードして3枚引く':label+'カードを3枚引く',(hand.length?'ghost':'primary')+(job?' ai-loading':''),job?'disabled aria-busy="true"':''):status==='error'?btn('detect','利用環境を再確認'):'';
  const heading=['どのテーマで描く？','どの世界観で描く？','どの主人公で描く？','どのあらすじで描く？'][k];
- const help=['気になるテーマを1枚選びましょう。','物語の舞台を1枚選びましょう。','主人公は一人。個性や能力、弱点に注目して選びましょう。','物語全体のあらすじを1枚選びましょう。'][k];
- return '<section class="banner"><div><h1>創作ダンジョン</h1><p>4枚のカードで漫画のプロットを作る。</p></div></section><div class="layout"><section class="panel"><div class="panelhead"><h2>'+heading+'</h2><span class="number">'+(k+1)+' / 4</span></div><p class="sub">'+help+' 選んだ内容は自由に編集できます。</p>'+controls+generationStatus()+(status==='checking'?'<p role="status">利用環境を確認中…</p>':'')+'<div class="cards">'+hand.map((c,i)=>cardView(c,i,'setup-pick',k===2?'主人公':label)).join('')+'</div><div class="foot">'+action+btn('setup-write',r.setupDraft?'下書きから作る':'自分でカードを作る')+'</div></section><aside class="panel"><h3>探索ルート</h3>'+routeList(r)+outline(r)+'</aside></div>';
+ const help=['気になるテーマを1枚選びましょう。','物語の舞台を1枚選びましょう。','主人公は一人。気になる属性やギャップで選びましょう。','物語全体のあらすじを1枚選びましょう。'][k];
+ return '<section class="banner"><div><h1>創作ダンジョン</h1><p>4枚のカードで漫画のプロットを作る。</p></div></section><div class="layout"><section class="panel"><div class="panelhead"><h2>'+heading+'</h2><span class="number">'+(k+1)+' / 4</span></div><p class="sub">'+help+' 選んだ内容は自由に編集できます。</p>'+controls+generationStatus()+(status==='checking'?'<p role="status">利用環境を確認中…</p>':'')+'<div class="cards">'+hand.map((c,i)=>cardView(c,i,'setup-pick',k===2?'主人公':label)).join('')+'</div><div class="foot">'+backButton(k)+action+btn('setup-write',r.setupDraft?(r.stepHistory?.[k]?'前の設定を編集':'下書きから作る'):'自分でカードを作る','ghost',job?'disabled':'')+'</div></section><aside class="panel"><h3>探索ルート</h3>'+routeList(r)+outline(r)+'</aside></div>';
 }
-function quest(){const r=s.run,k=setupIndex(r);if(k<4)return setupView(r,k);return '<section class="banner"><div><h1>創作ダンジョン</h1><p>4枚のカードで漫画のプロットを作る。</p></div></section><div class="layout"><section class="panel"><div class="panelhead"><h2>プロットが完成しました！</h2><span class="number">4 / 4</span></div><p class="sub">作品名とページ数を決めて、プロット帳に保存しましょう。</p>'+outline(r,true)+'<div class="foot">'+btn('finish','プロットを保存する','primary')+'</div></section><aside class="panel"><h3>探索ルート</h3>'+routeList(r)+'</aside></div>'}
+function quest(){const r=s.run,k=setupIndex(r);if(k<4)return setupView(r,k);return '<section class="banner"><div><h1>創作ダンジョン</h1><p>4枚のカードで漫画のプロットを作る。</p></div></section><div class="layout"><section class="panel"><div class="panelhead"><h2>プロットが完成しました！</h2><span class="number">4 / 4</span></div><p class="sub">作品名とページ数を決めて、プロット帳に保存しましょう。</p>'+outline(r,true)+'<div class="foot">'+backButton(k)+btn('finish','プロットを保存する','primary')+'</div></section><aside class="panel"><h3>探索ルート</h3>'+routeList(r)+'</aside></div>'}
 
 function render(){
- document.body.classList.toggle('storybook',tab==='simple');
- document.body.classList.toggle('studio',tab!=='simple');
+ document.body.classList.add('studio');
  document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});
- let content=tab==='simple'?simpleView(s):quest();
+ let content=quest();
  if(tab==='cards'){const list=s.cards.map((c,i)=>({c,i})).filter(({c})=>filter==='全て'||types[c.type]===filter);content='<div class="eyebrow">CARD ARCHIVE</div><h1>カード図鑑</h1><p class="sub">採用・合成したカードの記録　'+s.cards.length+' 枚</p><label>種類<select id="filter">'+['全て',...types].map(x=>'<option '+(filter===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><div class="cards gallery section">'+list.map(({c,i})=>cardView(c,i,'detail')).join('')+'</div>'+(!list.length?'<p class="panel">該当するカードはまだありません。クエストで手札を選ぶと登録されます。</p>':'')}
  if(tab==='plots'){content='<section class="picturebook"><h1>プロット帳</h1>'+(!s.plots.length?'<p class="intro">完成した作品をここで読み返せます。</p>'+btn('quest','カードを選ぶ','primary'):s.plots.slice().reverse().map((p,i)=>'<article class="shelf"><h3>'+esc(p.title)+'</h3>'+btn('read','作品を読む','ghost','data-i="'+(s.plots.length-1-i)+'"')+'</article>').join(''))+'</section>'}
  screen.innerHTML=(storageError?'<p role="alert">'+esc(storageError)+'</p>':'')+content;paintPictures(screen);
 }
-function go(t){clearMoment();window.speechSynthesis?.cancel();tab=t;render();window.scrollTo(0,0)}
+function go(t){clearMoment();tab=['quest','cards','plots'].includes(t)?t:'quest';render();window.scrollTo(0,0)}
 
 function finish(){pageSource=s.run;pageCount=1;edits=new Map();dialog('プロットを保存する',outline(s.run,true)+'<label>作品名<input id="title" maxlength="120" value="'+esc((s.run.synopsisTitle||s.run.foundation?.[0]||'新しい物語').slice(0,120))+'"></label><label>本文ページ数<select id="pages">'+[1,4,8,16].map(n=>'<option '+(pageCount===n?'selected':'')+' value="'+n+'">'+n+'ページ</option>').join('')+'</select></label><div id="preview"></div>'+btn('archive','プロット帳に保存して次の冒険へ','primary'));preview()}
 const pageList=p=>p.map(x=>'<article class="book"><small>'+esc(x.label)+'</small><p>'+esc(x.text)+'</p></article>').join('');
@@ -511,7 +500,7 @@ function editStory(p){activePlot=p;pageSource=p.run;pageCount=p.count;edits=new 
 function preview(){pageCount=+$('#pages').value;const draft=edits.get(pageCount)||pages(pageSource||s.run,pageCount);edits.set(pageCount,draft);$('#preview').innerHTML=draft.map((p,i)=>'<label>'+esc(p.label)+'<textarea rows="4" maxlength="12000" data-page="'+i+'">'+esc(p.text)+'</textarea></label>').join('')}
 function file(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}
 function apiSettings(){dialog('AI設定','<p class="mini">APIキーを設定すると、スマホでもGemini APIでカードを生成できます。キーはこのタブのセッション内だけに保持し、セーブデータには含めません。入力した物語の設定はGoogleへ送信され、利用枠・料金が適用されます。</p><p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI StudioでAPIキーを取得 ↗</a></p><label>Gemini APIキー<input id="api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="APIキーを貼り付け" value="'+esc(apiKey)+'"></label><label>AI生成モード<select id="api-mode">'+Object.entries(aiModes).map(([key,mode])=>'<option value="'+key+'" '+(apiMode===key?'selected':'')+'>'+esc(mode.label)+(mode.model?' ｜ '+esc(mode.model):'')+'</option>').join('')+'</select><small id="api-mode-help">'+esc(activeMode().description)+'</small></label><label>モデル名<input id="api-model" value="'+esc(effectiveModel())+'" autocapitalize="off" spellcheck="false" '+(apiMode==='custom'?'':'readonly')+'></label><div class="dialog-api-actions">'+btn('api-save','設定を適用','primary')+btn('api-clear','APIキーを削除して端末AIに戻す')+'</div><p class="mini">高速モードはテンポ重視、バランスは標準、高品質は少し遅い代わりに濃い案を出しやすくなります。</p><p class="mini">ブラウザから直接通信するため、共有端末ではキーを入力しないでください。</p>')}
-function settings(){dialog('メニュー',btn('api-settings','AI設定（Gemini APIキー）')+btn('simple','短い絵本で遊ぶ')+'<label>好きな作風<select id="pref">'+['おまかせ',...tags].map(x=>'<option '+(s.pref===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><p class="mini">作風は次の抽選とAI生成に反映します。途中の探索もこのブラウザに自動保存されます。</p>'+btn('export','セーブを書き出す')+'<label>セーブを読み込む<input id="import" type="file" accept=".json,application/json"></label><p id="feedback" role="status"></p>')}
+function settings(){dialog('メニュー',btn('api-settings','AI設定（Gemini APIキー）')+'<label>好きな作風<select id="pref">'+['おまかせ',...tags].map(x=>'<option '+(s.pref===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><p class="mini">作風は次の抽選とAI生成に反映します。途中の探索もこのブラウザに自動保存されます。</p>'+btn('export','セーブを書き出す')+'<label>セーブを読み込む<input id="import" type="file" accept=".json,application/json"></label><p id="feedback" role="status"></p>')}
 let incoming;
 async function readFile(f){if(!f)return;try{if(f.size>12e6)throw Error();const data=JSON.parse(await f.text());if(!valid(data))throw Error();incoming=data;dialog('セーブを復元しますか？','<p>現在の探索と図鑑を、選んだファイル（作品 '+data.plots.length+' 編、カード '+data.cards.length+' 枚）で置き換えます。</p>'+btn('restore','このセーブを復元','primary')+btn('settings','戻る'))}catch{$('#feedback').textContent='読み込めない形式です。現在のセーブは保持されています。'}}
 function cancel(){job?.abort();job=null}
@@ -538,15 +527,25 @@ document.addEventListener('click',e=>{
  const i=Number(el.dataset.i),r=s.run;
  switch(el.dataset.act){
  case 'setup-ai':if(aiReady()&&setupIndex(r)<4)draw(!!setupHand(r,setupIndex(r)).length);break;
+ case 'setup-back':{
+   const k=setupIndex(r);if(!k)break;
+   cancel();clearMoment();if(modal.open)close();selected=null;message='';meter=null;
+   const previous=k-1, value=r.foundation.pop(), snapshot=r.stepHistory?.[previous];
+   if(r.stepHistory)r.stepHistory.length=Math.min(r.stepHistory.length,k);
+   r.setupDraft=value;r.hand=snapshot?.hand?.filter(c=>c.stage===setupLabels[previous])||[];
+   r.pending=r.hand.length===0;delete r.synopsisTitle;
+   // Later candidates depend on the former settings; do not reuse them.
+   for(let j=k;j<4;j++)ideaHistory.delete(r.id+':'+j);
+   save();prepare();window.scrollTo(0,0);toast(setupLabels[previous]+'に戻りました');break}
  case 'setup-pick':case 'setup-write':{
    const k=setupIndex(r);if(k>=4||job)break;
    const chosen=el.dataset.act==='setup-pick'?setupHand(r,k)[i]:null;
-   selected=chosen||null;
+   selected=chosen||(r.setupDraft?r.stepHistory?.[k]?.chosen:null)||null;
    const value=chosen?(k===0?chosen.title:k>=2?chosen.text:chosen.title+'：'+chosen.text):r.setupDraft||(k===3?r.legacySynopsisDraft||'':'');
-   dialog(chosen?.title||setupLabels[k]+'カードを作る',(chosen&&k===0?'<p>'+esc(chosen.text)+'</p>':'')+'<label>'+setupHelp[k]+'<textarea id="setup-value" maxlength="'+(k===3?4000:500)+'" rows="'+(k>=2?8:3)+'">'+esc(value)+'</textarea></label>'+btn('setup-next',k===3?'あらすじを確定':'この'+(k===2?'主人公':setupLabels[k])+'で進む','primary'));
+   dialog(chosen?.title||setupLabels[k]+'カードを作る',(chosen&&k===0?'<p>'+esc(chosen.text)+'</p>':'')+'<label>'+setupHelp[k]+'<textarea id="setup-value" maxlength="'+(k===3?4000:500)+'" rows="'+(k===3?8:k===2?4:3)+'">'+esc(value)+'</textarea></label>'+btn('setup-next',k===3?'あらすじを確定':'この'+(k===2?'主人公':setupLabels[k])+'で進む','primary'));
    break}
  case 'setup-next':{const k=setupIndex(r),value=$('#setup-value').value.trim();if(k>=4)break;if(!value){toast(setupLabels[k]+'を入力してください');$('#setup-value').focus();break}
-   cancel();close();const c={...(selected||{id:'author:'+uid(),title:k===0?value.slice(0,32):setupLabels[k],type:setupType[k],tag:setupLabels[k],stage:setupLabels[k]}),text:(k===0?(selected?.text||value):value).slice(0,1500)};if(k===0)c.title=value.slice(0,200);discover(s,c);if(k===3)r.synopsisTitle=selected?.title||r.foundation[0];r.foundation.push(value);r.setupDraft='';r.hand=[];r.pending=r.foundation.length<4;selected=null;message='';save();prepare();if(!storageError)showMoment('advance',setupLabels[k]+'を記録',setupLabels[k+1]?'次は「'+setupLabels[k+1]+'」':'プロットが完成しました');break}
+   cancel();close();const c={...(selected||{id:'author:'+uid(),title:k===0?value.slice(0,32):setupLabels[k],type:setupType[k],tag:setupLabels[k],stage:setupLabels[k]}),text:(k===0?(selected?.text||value):value).slice(0,1500)};if(k===0)c.title=value.slice(0,200);discover(s,c);r.stepHistory=r.stepHistory||[];while(r.stepHistory.length<k)r.stepHistory.push(null);r.stepHistory[k]={hand:r.hand.slice(),chosen:c};r.stepHistory.length=k+1;if(k===3)r.synopsisTitle=selected?.title||r.foundation[0];r.foundation.push(value);r.setupDraft='';r.hand=[];r.pending=r.foundation.length<4;selected=null;message='';save();prepare();if(!storageError)showMoment('advance',setupLabels[k]+'を記録',setupLabels[k+1]?'次は「'+setupLabels[k+1]+'」':'プロットが完成しました');break}
 
  case 'close':close();break;
  case 'settings':settings();break;
@@ -557,20 +556,7 @@ document.addEventListener('click',e=>{
    cancel();apiKey=value;apiMode=nextMode;apiModel=model;try{if(value){sessionStorage.setItem('pq-gemini-key',value);sessionStorage.setItem('pq-gemini-mode',apiMode);sessionStorage.setItem('pq-gemini-model',model)}else{sessionStorage.removeItem('pq-gemini-key');sessionStorage.removeItem('pq-gemini-mode');sessionStorage.removeItem('pq-gemini-model')}}catch{}
    close();detect();toast(clear?'APIキーを削除しました':'Gemini API設定を適用しました');break}
 
- case 'simple':case 'quest':case 'cards':if(modal.open)close();go(el.dataset.act);break;
- case 'picture-pick':{
-   const picks=s.easy?.picks||[];if(tab!=='simple'||picks.length>=3||!goodPicks([i]))break;
-   const next=[...picks,i];s.easy={picks:next};if(next.length===3)s.easy.id=savePictureStory(s,next);
-   save();go('simple');screen.querySelector('h1')?.focus();break;
- }
- case 'again':s.easy={picks:[]};save();go('simple');break;
- case 'back-pick':s.easy={picks:s.easy.picks.slice(0,-1)};save();go('simple');screen.querySelector('h1')?.focus();break;
- case 'speak':{const picks=s.easy?.picks||[],info=storyInfo(picks),speech=window.speechSynthesis;
-   speech.cancel();const phrase=picks.length===3?[info.title,...info.lines]:[info.lines.at(-1),questions[picks.length],...info.options];
-   const voice=new SpeechSynthesisUtterance(phrase.filter(Boolean).join('。'));voice.lang='ja-JP';voice.rate=.86;
-   voice.onerror=e=>{if(!['interrupted','canceled'].includes(e.error))toast('この端末では よみあげを つかえません。')};speech.speak(voice);break;
- }
- case 'grow':{const p=s.plots.find(p=>p.id===s.easy?.id);if(p)editStory(p);break}
+ case 'quest':case 'cards':if(modal.open)close();go(el.dataset.act);break;
  case 'edit-book':editStory(activePlot);break;
  case 'keep-edits':{const title=$('#edit-title').value.trim();if(!title){$('#edit-title').focus();break}
    activePlot.title=title;activePlot.count=pageCount;activePlot.pages=edits.get(pageCount);save();close();go('plots');break}
@@ -582,7 +568,7 @@ document.addEventListener('click',e=>{
  case 'text':file('plot-quest-story.txt',activePlot.title+'\n\n'+(activePlot.run.foundation?.length?outlineRows(activePlot.run,true).map(([k,v])=>k+'：'+v).join('\n')+'\n\n':'')+activePlot.pages.map(x=>x.label+'\n'+x.text).join('\n\n'),'text/plain;charset=utf-8');break;
  case 'detail':{const c=s.cards[i];dialog(c.title,'<p class="card-detail-text">'+esc(c.text)+'</p><small>'+esc(c.stage||types[c.type])+' ・ '+esc(c.tag)+'</small>');break}
  case 'export':file('plot-quest-save.json',JSON.stringify(s,null,2),'application/json');break;
- case 'restore':if(incoming){cancel();s=incoming;incoming=null;migrateRun(s.run);save();close();go('quest');prepare();toast('セーブを復元しました')}break;
+ case 'restore':if(incoming){cancel();s=incoming;incoming=null;migrateRun(s.run);delete s.easy;save();close();go('quest');prepare();toast('セーブを復元しました')}break;
  case 'cancelAI':cancel();message='生成を中止しました。';render();break;
  }
 });
